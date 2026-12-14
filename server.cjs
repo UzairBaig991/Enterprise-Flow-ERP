@@ -32,8 +32,20 @@ const server = http.createServer(async (request, response) => {
       const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : []
       const context = body.context && typeof body.context === 'object' ? JSON.stringify(body.context).slice(0, 12000) : '{}'
       const input = messages.map((message) => ({ role: message.role === 'assistant' ? 'assistant' : 'user', content: String(message.content || '') }))
-      const openAiResponse = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, instructions: `You are EnterpriseFlow AI, an ERP business assistant. Answer the user's actual question directly and differently for each request. Use the ERP context below when relevant, state when data is missing, and never invent metrics or claim an action was completed. ERP context: ${context}`, input }) })
-      const result = await openAiResponse.json()
+      let openAiResponse
+      try {
+        openAiResponse = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, instructions: `You are EnterpriseFlow AI, an ERP business assistant. Answer the user's actual question directly and differently for each request. Use the ERP context below when relevant, state when data is missing, and never invent metrics or claim an action was completed. ERP context: ${context}`, input }) })
+      } catch (error) {
+        send(response, 502, { error: `Unable to reach OpenAI: ${error.message || 'network request failed.'}` })
+        return
+      }
+      let result
+      try {
+        result = await openAiResponse.json()
+      } catch {
+        send(response, 502, { error: 'OpenAI returned an unreadable response.' })
+        return
+      }
       if (!openAiResponse.ok) {
         const providerMessage = result.error?.message || 'OpenAI request failed.'
         const error = openAiResponse.status === 401 ? 'The OpenAI API key was rejected or invalidated. Create a new key and replace OPENAI_API_KEY in .env.' : openAiResponse.status === 429 ? 'OpenAI rejected the request because the project has no available quota or billing capacity.' : providerMessage
